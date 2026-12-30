@@ -100,7 +100,7 @@ The temporary source uses plain HTTP and an unsigned package index. Only use it 
 
 ### Maintainer builds
 
-Use [Build PhotoDock → Run workflow](https://github.com/josepilar/PhotoDock/actions/workflows/release.yml) to build all three downloads without publishing a release. The **PhotoDock** artifact is available for 14 days. Pushing a tag matching the app version, such as `v1.7.2`, also creates a public GitHub Release. Bump the short version and build number in `App/Info.plist` before tagging a new version.
+Use [Build PhotoDock → Run workflow](https://github.com/josepilar/PhotoDock/actions/workflows/release.yml) on `main` to build all three downloads without publishing a release. The **PhotoDock** artifact is available for 14 days. Pushing a tag matching the app version, such as `v1.7.2`, also creates a public GitHub Release. If a release already exists for that tag, the workflow leaves it and its downloads unchanged. Bump the short version and build number in `App/Info.plist` before tagging a new version.
 
 The workflow runs only the package verifier. Run `tests/run.sh` locally for the full offline suite. The runner checks out the pinned SDK revision from the repository named by the `IOS_SDK_REPOSITORY` Actions secret (`owner/repository`). It needs read access to that source. The SDK stays outside the release files. No Immich account, device credentials or signing certificates are needed.
 

@@ -1,0 +1,63 @@
+#import "Preview.h"
+#import <ImageIO/ImageIO.h>
+#import <webp/encode.h>
+
+static void check(BOOL ok, NSString *msg) {
+    if (!ok) { fprintf(stderr,"%s\n",msg.UTF8String); exit(1); }
+}
+
+static void checkGeometry(void) {
+    CGSize portrait = CGSizeMake(320,480), landscape = CGSizeMake(480,320);
+    CGSize photo = DockFitSize(CGSizeMake(1600,1200),portrait);
+    check(CGSizeEqualToSize(photo,CGSizeMake(320,240)),@"Wide preview does not fit portrait");
+    check(CGSizeEqualToSize(DockFitSize(CGSizeMake(1200,1600),landscape),CGSizeMake(240,320)),@"Tall preview does not fit landscape");
+    check(CGSizeEqualToSize(DockFitSize(CGSizeMake(960,1440),portrait),portrait),@"Full-screen preview incorrectly inset");
+    CGRect center = DockZoomRect(photo,portrait,CGPointMake(160,120));
+    check(CGRectEqualToRect(center,CGRectMake(80,0,160,240)),@"Double tap should fill the screen");
+    CGRect edge = DockZoomRect(photo,portrait,CGPointMake(-15,340));
+    check(CGRectEqualToRect(edge,CGRectMake(0,0,160,240)),@"Tap near the edge went past the image");
+    check(DockZoomRect(portrait,portrait,CGPointZero).size.width==160,@"A matching aspect ratio must still zoom");
+    check(DockZoomRect(CGSizeMake(320,10),portrait,CGPointZero).size.width==80,@"Panorama zoom exceeded 4x");
+    for (NSUInteger stride=340; stride<=500; stride+=160) {
+        check(DockNearestPage(-100,stride,40)==0,@"Left bounce went past first photo");
+        check(DockNearestPage(39*stride+300,stride,40)==39,@"Right bounce went past last photo");
+        check(DockNearestPage(stride/2-1,stride,40)==0 && DockNearestPage(stride/2+1,stride,40)==1,@"Paging threshold incorrect");
+        for (NSUInteger i=0; i<40; ++i)
+            check(DockNearestPage(i*stride,stride,40)==i,@"Rotation changed the photo");
+        check(DockNearestPage(120,stride,1)==0,@"Single photo should stay put");
+    }
+}
+
+static NSData *webp(int w, int h) {
+    NSMutableData *pixels = [NSMutableData dataWithLength:w*h*3];
+    uint8_t *bytes = NULL;
+    size_t size = WebPEncodeRGB(pixels.bytes,w,h,3*w,80,&bytes);
+    NSData *result = [NSData dataWithBytes:bytes length:size];
+    WebPFree(bytes);
+    return result;
+}
+static void checkDecode(void) {
+    check(!DockCreatePreview(nil) && !DockCreatePreview([@"garbage" dataUsingEncoding:NSUTF8StringEncoding]),@"Invalid preview accepted");
+    CGImageRef wide = DockCreatePreview(webp(1920,1080));
+    check(wide && CGImageGetWidth(wide)==1440 && CGImageGetHeight(wide)==810,@"WebP preview exceeds memory budget or changed aspect ratio");
+    CGImageRelease(wide);
+    CGImageRef small = DockCreatePreview(webp(320,480));
+    check(small && CGImageGetWidth(small)==320 && CGImageGetHeight(small)==480,@"Preview was needlessly upscaled");
+    NSMutableData *jpeg = [NSMutableData data];
+    CGImageDestinationRef writer = CGImageDestinationCreateWithData((__bridge CFMutableDataRef)jpeg,CFSTR("public.jpeg"),1,NULL);
+    CGImageDestinationAddImage(writer,small,(__bridge CFDictionaryRef)@{(__bridge id)kCGImagePropertyOrientation:@6});
+    check(CGImageDestinationFinalize(writer),@"JPEG fixture failed");
+    CFRelease(writer);
+    CGImageRelease(small);
+    CGImageRef upright = DockCreatePreview(jpeg);
+    check(upright && CGImageGetWidth(upright)==480 && CGImageGetHeight(upright)==320,@"JPEG orientation was lost");
+    CGImageRelease(upright);
+    check(!DockCreatePreview(webp(3000,2100)),@"Overlarge WebP was accepted");
+}
+int main(void) {
+    @autoreleasepool {
+        checkGeometry();
+        checkDecode();
+        puts("Viewer fitting, zoom focus, paging, orientation and bounded WebP/JPEG decoding passed.");
+    }
+}

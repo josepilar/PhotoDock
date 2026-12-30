@@ -1,0 +1,117 @@
+<img src="Artwork/PhotoDock.png" alt="PhotoDock camera icon" width="96" align="right">
+
+# PhotoDock
+
+Back up Camera Roll photos to [Immich](https://immich.app/) and browse your library on an **iPhone 4 running iOS 6**. PhotoDock is an independent, native Objective-C app. Once installed, it talks directly to your server over Wi-Fi. Your Mac can be off.
+
+[API key permissions](#immich-api-key) · [Build and install](#build-and-install) · [First connection](#first-connection) · [Troubleshooting](#troubleshooting)
+
+## What it does
+
+- **Back up still photos.** Open PhotoDock on your saved Wi-Fi network to upload originals, including screenshots. It tracks successful uploads and accepts Immich's duplicate confirmations. Videos are skipped. PhotoDock never deletes photos from the phone or server.
+- **Browse your library.** Pull down to refresh the grid. Tap a photo to open it, swipe between photos, pinch or double-tap to zoom, and rotate for landscape. Tap once to toggle the controls. You can view photo details, run a slideshow, or share a resized preview.
+- **Browse offline.** PhotoDock caches thumbnails and selected photo details. When available, it can use a matching Camera Roll photo for a larger view. Remote originals are never downloaded. The default cache limit is **100 MB**.
+
+> [!IMPORTANT]
+> **Auto Upload is on at first setup.** It covers all existing still images in the Camera Roll, including saved images and screenshots. Originals can contain location data. To browse only, turn off **Auto Upload** before tapping **Connect** and use a read-only key.
+
+## Immich API key
+
+In the Immich web app, open your profile menu → **Account Settings → API Keys**. Create a dedicated key for this phone and select only the permissions below. You can revoke it later without changing your password or affecting other clients.
+
+| Permission | Needed for | Immich request |
+| --- | --- | --- |
+| `asset.read` | Connecting, listing photos, and reading photo details | `POST /api/search/metadata` |
+| `asset.view` | Grid thumbnails and larger previews | `GET /api/assets/{id}/thumbnail` |
+| `asset.upload` | Automatic uploads and manual **Sync** | `POST /api/assets` |
+
+For **gallery only**, grant `asset.read` and `asset.view`. For **gallery and backup**, grant all three. PhotoDock does not need original download, edit, delete, or administrator permissions.
+
+See [Immich account settings](https://docs.immich.app/features/user-settings/) and the [Immich v4.0.1 API schema](https://github.com/immich-app/immich/blob/v4.0.1/open-api/immich-openapi-specs.json) used to check these permissions. Other server versions may behave differently.
+
+## Build and install
+
+PhotoDock targets ARMv7 and iOS 6.0 or later in the iOS 6 series. The installation path below is for a **jailbroken iPhone 4 with Cydia**. The repository contains source code. You supply the SDK and build the package on macOS.
+
+### 1. Build on a Mac
+
+You'll need Xcode Command Line Tools, Homebrew, Python 3.10 or newer, and your own copy of `iPhoneOS6.1.sdk` from Xcode 4.6.x. Set `IOS_SDK` to the absolute path of your SDK directory. Run these commands in the same terminal.
+
+```sh
+git clone https://github.com/josepilar/PhotoDock.git
+cd PhotoDock
+brew install make ldid webp
+export IOS_SDK="/absolute/path/to/iPhoneOS6.1.sdk"
+tools/setup.sh
+tools/build.sh
+tests/run.sh
+python3 tests/verify.py
+```
+
+Setup fetches the linker and WebP sources into `.build/`. The tests use generated data and a loopback server, so you can run them without a phone, an Immich account, or a key. The verifier checks the ARMv7 executable against the SDK, compares the package contents, and validates the icons and Cydia index.
+
+### 2. Install with Cydia
+
+Connect the Mac and phone to the same trusted private network. Start the temporary package source on the Mac.
+
+```sh
+python3 tools/serve.py --port 8087
+```
+
+1. In Cydia, open **Sources → Edit → Add** and enter the address printed by the Mac.
+2. Open the new source, choose **PhotoDock**, and install it.
+3. Remove the temporary source from Cydia and press **Control-C** on the Mac. The server also stops automatically after 30 minutes.
+
+The temporary source uses plain HTTP and an unsigned package index. Only use it on a trusted LAN. It serves the package and index from `dist/cydia/`. If your Mac uses a different interface from `en0`, pass `--ip` followed by the Mac's private network address.
+
+The build also produces `dist/PhotoDock.ipa`. Its ad hoc signature won't work with Apple's standard USB installer. Use the Cydia package for the installation above.
+
+## First connection
+
+1. Join the Wi-Fi network where you want PhotoDock to work. Open the app and enter the server address **first**, for example `https://photos.example.com`. A custom port and an optional trailing `/api` are supported. Use the final address because PhotoDock refuses redirects.
+2. Enter the dedicated key. Editing the address clears the key field to prevent sending it to a different server.
+3. Choose **Auto Upload**, then tap **Connect**. Allow access to Photos if you want backups. To change access later, open **Settings → Privacy → Photos** in iOS.
+4. Keep PhotoDock open for the initial backup. Check **Settings → Backup History** for pending and failed uploads. Confirm the photos appear in Immich before removing any originals yourself.
+
+<details>
+<summary>Optional USB key entry from a paired Mac</summary>
+
+On the initial connection screen, enter the server address and leave the key field empty. Connect only the paired iPhone 4 over USB, then run the following on the Mac.
+
+```sh
+brew install libimobiledevice
+python3 tools/pair.py
+```
+
+Enter the key at the hidden prompt. The helper uses a temporary file in the phone's shared media directory. Keep the setup screen open until the helper confirms removal, then check the address and tap **Connect**. Use manual entry if you prefer to avoid the temporary file.
+
+</details>
+
+## Everyday use
+
+- **Backup** runs when you open or return to PhotoDock on the saved Wi-Fi network. iOS 6 can suspend the app in the background. Reopen it to resume, or tap **Sync** to start a manual scan even when Auto Upload is off. Pulling down refreshes the gallery.
+- **Storage** lets you set **Cache Limit** from Off to 500 MB in 5 MB steps. **Clear Cache** removes offline thumbnails and photo details while preserving photos and backup history. The limit applies to the cache, excluding temporary uploads and history.
+- **Server** lets you change the address or key. Saving a replacement starts a separate backup history with Auto Upload off. To change the saved Wi-Fi network, disconnect and reconnect on the new network. Check the Auto Upload switch again before connecting.
+
+## Privacy and security
+
+Use a trusted, isolated network for this legacy device. Prefer HTTPS with a certificate and TLS configuration the phone supports. **HTTP exposes the API key, photos, and metadata to anyone able to observe the traffic.** Matching a Wi-Fi name alone cannot authenticate the network.
+
+PhotoDock stores the key in the iOS Keychain when available. If Keychain storage fails, it uses a file with iOS data protection and owner-only permissions. A jailbroken device can expose local data to other software. **Settings → Server → Disconnect** removes the saved key and offline cache. The server address and local backup records can remain on the phone. Revoke the key in Immich if you lose the phone or retire it.
+
+Keep API keys, real server addresses, device identifiers, photos, and unredacted logs out of commits and issue reports.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| Connection fails or a redirect is refused | Use the final URL, check the port and saved Wi-Fi, and verify the phone trusts the HTTPS certificate. |
+| HTTP 401 or 403 | Check that the key is active and has the permissions for the failing request. A successful connection only tests the photo listing. |
+| Grid loads but images stay blank | Check `asset.view`. Newly uploaded images may need time for Immich to generate thumbnails. Pull down to refresh. |
+| Uploads are pending | Check Photos access, the saved Wi-Fi, and `asset.upload`. Leave PhotoDock open and tap **Sync**. |
+
+## License
+
+PhotoDock is available under the [MIT License](LICENSE). This project is independent of Immich.
+
+The build uses [cctools-port](https://github.com/tpoechtrager/cctools-port) for linking and [libwebp](https://developers.google.com/speed/webp) for image decoding. The app bundles libwebp's license and patent notices. Apple SDKs and third-party toolchains are excluded from this repository.

@@ -1,0 +1,35 @@
+# Local toolchain, test output and packages
+.build/
+dist/
+*.sdk/
+*.ipa
+*.deb
+*.dylib
+*.o
+*.a
+*.zip
+*.tar.gz
+*.dSYM/
+*.log
+*.crash
+*.ips
+__pycache__/
+*.pyc
+.DS_Store
+._*
+
+# Device and server configuration
+.env
+.env.*
+*.env
+*.key
+*.pem
+*.p12
+*.mobileprovision
+*.local
+*.local.*
+*.history
+PhotoFerry-pair*
+known_hosts*
+*.xcuserstate
+xcuserdata/

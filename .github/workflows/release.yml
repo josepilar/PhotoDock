@@ -34,9 +34,23 @@ jobs:
           sparse-checkout: iPhoneOS6.1.sdk
           persist-credentials: false
 
+      - name: Install build tools
+        run: |
+          if [[ "$RUNNER_ARCH" == X64 ]]; then
+            # Homebrew builds OpenSSL and other ldid dependencies from source on Intel.
+            brew install make
+            mkdir -p "$RUNNER_TEMP/photodock-tools"
+            cd "$RUNNER_TEMP/photodock-tools"
+            curl -fsSL --retry 3 https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_macosx_x86_64 -o ldid
+            echo 'd15baf446b7908b202210f3d852e8ba794c6fba4d7f83fe55f9db89b2a2ff9f6  ldid' | shasum -a 256 -c -
+            chmod +x ldid
+            echo "$PWD" >> "$GITHUB_PATH"
+          else
+            brew install make ldid
+          fi
+
       - name: Build ARMv7 packages
         run: |
-          brew install make ldid
           tools/setup.sh > "$RUNNER_TEMP/setup.log" 2>&1 || { tail -60 "$RUNNER_TEMP/setup.log"; exit 1; }
           tools/build.sh
 

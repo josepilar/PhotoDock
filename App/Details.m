@@ -1,3 +1,4 @@
+#import "Classic.h"
 #import "Details.h"
 
 static NSString *timestamp(NSDate *date) {
@@ -14,6 +15,10 @@ static NSString *timestamp(NSDate *date) {
         _sections = [NSMutableArray array];
     }
     return self;
+}
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    DockStyleTable(self.tableView);
 }
 - (void)add:(NSString *)header rows:(NSArray *)rows {
     if (!rows.count) return;

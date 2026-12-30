@@ -17,7 +17,7 @@ Architecture: iphoneos-arm
 Maintainer: PhotoDock <local@localhost>
 Author: PhotoDock
 Section: Multimedia
-Depends: firmware (>= 6.0)
+Depends: firmware (>= 6.0), firmware (<< 11.0)
 Description: Back up Camera Roll photos to Immich
  Browse your Immich photos and automatically upload originals over home Wi-Fi.
 """

@@ -2,7 +2,7 @@
 #import <CoreGraphics/CoreGraphics.h>
 @class Gallery;
 
-// A collection cell is 75 points on the Retina display. Pixels are premultiplied BGRA.
+// Use the same 150 px BGRA tile format across display sizes and cache versions.
 enum { DockSide = 150, DockBytes = DockSide * DockSide * 4 };
 NSData *DockThumbnailPixels(NSData *encoded);
 NSData *DockTileFromImage(CGImageRef image);

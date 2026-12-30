@@ -1,4 +1,6 @@
+#import "Classic.h"
 #import "Photos.h"
+#import "Device.h"
 #import "Picture.h"
 #import "Thumbnails.h"
 #import "Backup.h"
@@ -16,10 +18,12 @@
     if ((self = [super initWithFrame:frame])) {
         self.backgroundColor = [UIColor colorWithWhite:0.9 alpha:1];
         _image = [[UIImageView alloc] initWithFrame:self.contentView.bounds];
+        _image.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         _image.clipsToBounds = YES;
         _image.contentMode = UIViewContentModeScaleAspectFill;
         [self.contentView addSubview:_image];
         _error = [[UILabel alloc] initWithFrame:self.contentView.bounds];
+        _error.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         _error.text = @"…";
         _error.textColor = [UIColor grayColor];
         _error.textAlignment = NSTextAlignmentCenter;
@@ -76,7 +80,8 @@
     _gallery = [Gallery new];
     CGRect b = self.view.bounds;
     UICollectionViewFlowLayout *layout = [UICollectionViewFlowLayout new];
-    layout.itemSize = CGSizeMake(75,75);
+    CGFloat side = DockTileSide(b.size.width);
+    layout.itemSize = CGSizeMake(side,side);
     layout.sectionInset = UIEdgeInsetsMake(4,4,4,4);
     layout.minimumLineSpacing = layout.minimumInteritemSpacing = 4;
     _grid = [[UICollectionView alloc] initWithFrame:CGRectMake(0,0,b.size.width,b.size.height-44) collectionViewLayout:layout];
@@ -92,8 +97,8 @@
     [_grid addSubview:_pull];
     [self.view addSubview:_grid];
     _notice = [UIButton buttonWithType:UIButtonTypeCustom];
-    _notice.frame = CGRectMake(8,CGRectGetMidY(_grid.frame)-48,304,96);
-    _notice.autoresizingMask = UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+    _notice.frame = CGRectMake(8,CGRectGetMidY(_grid.frame)-48,b.size.width-16,96);
+    _notice.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
     _notice.titleLabel.numberOfLines = 3;
     _notice.titleLabel.font = [UIFont boldSystemFontOfSize:16];
     _notice.titleLabel.textAlignment = NSTextAlignmentCenter;
@@ -102,8 +107,15 @@
     [self.view addSubview:_notice];
 
     UIToolbar *bar = [[UIToolbar alloc] initWithFrame:CGRectMake(0,b.size.height-44,b.size.width,44)];
+    bar.translucent = NO;
+    UIImage *background = DockBarImage();
+    if (background) {
+        [bar setBackgroundImage:background forToolbarPosition:UIToolbarPositionAny barMetrics:UIBarMetricsDefault];
+        bar.tintColor = [UIColor whiteColor];
+    }
     bar.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin;
-    UIView *strip = [[UIView alloc] initWithFrame:CGRectMake(0,0,230,40)];
+    CGFloat stripWidth = b.size.width-90;
+    UIView *strip = [[UIView alloc] initWithFrame:CGRectMake(0,0,stripWidth,40)];
     _status = [[UILabel alloc] initWithFrame:strip.bounds];
     _status.backgroundColor = [UIColor clearColor];
     _status.textColor = [UIColor whiteColor];
@@ -114,7 +126,7 @@
     _status.minimumScaleFactor = 0.8;
     [strip addSubview:_status];
     _progress = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleBar];
-    _progress.frame = CGRectMake(0,26,224,10);
+    _progress.frame = CGRectMake(0,26,stripWidth-6,10);
     _progress.hidden = YES;
     [strip addSubview:_progress];
     _sync = [[UIBarButtonItem alloc] initWithTitle:@"Sync" style:UIBarButtonItemStyleBordered target:self action:@selector(syncNow)];
@@ -123,10 +135,19 @@
     [self.view addSubview:bar];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(rollChanged:) name:ALAssetsLibraryChangedNotification object:nil];
 }
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    UICollectionViewFlowLayout *layout = (UICollectionViewFlowLayout *)_grid.collectionViewLayout;
+    CGFloat side = DockTileSide(_grid.bounds.size.width);
+    if (layout.itemSize.width!=side) {
+        layout.itemSize = CGSizeMake(side,side);
+        [layout invalidateLayout];
+    }
+}
 - (void)openSettings { if (_settings) _settings(); }
 - (void)setMessage:(NSString *)message progress:(float)p {
     _status.text = message;
-    _status.frame = CGRectMake(0,0,230,p<0 ? 40 : 24);
+    _status.frame = CGRectMake(0,0,_status.superview.bounds.size.width,p<0 ? 40 : 24);
     _progress.hidden = p<0;
     _progress.progress = MAX(0,p);
     _sync.enabled = !_backup.busy;
@@ -276,7 +297,7 @@
     }
     // Keep the same rows in view when an upload finishes while browsing older photos.
     if (animate && !remove.count && insert.count && offset.y>40 && [(NSIndexPath *)insert.lastObject item]<(NSInteger)insert.count) {
-        offset.y += round(insert.count/4.0)*79;
+        offset.y += DockInsertedHeight(insert.count,_grid.bounds.size.width);
         _grid.contentOffset = offset;
     }
     for (Tile *tile in _grid.visibleCells) {
@@ -369,15 +390,16 @@
             [visible addObject:self.gallery.ids[path.item]];
         }
         NSMutableArray *ahead = [NSMutableArray array];
+        NSUInteger batch = 2*DockColumns(self.grid.bounds.size.width);
         if (last>=0) {
             NSInteger direction = first < self.firstRow ? -1 : 1;
             self.firstRow = first;
             NSInteger i = direction>0 ? last+1 : first-1;
-            for (; i>=0 && (NSUInteger)i<self.gallery.ids.count && ahead.count<8; i+=direction)
+            for (; i>=0 && (NSUInteger)i<self.gallery.ids.count && ahead.count<batch; i+=direction)
                 [ahead addObject:self.gallery.ids[i]];
         }
         [self.thumbnails show:visible ahead:ahead];
-        if (last>=0 && (NSUInteger)last+9>=self.gallery.ids.count && !self.failedPage && !self.offline)
+        if (last>=0 && (NSUInteger)last+batch+1>=self.gallery.ids.count && !self.failedPage && !self.offline)
             [self more];
     });
 }
@@ -407,7 +429,7 @@
     [self presentViewController:picture animated:YES completion:nil];
 }
 - (CGSize)collectionView:(UICollectionView *)v layout:(UICollectionViewLayout *)layout referenceSizeForFooterInSection:(NSInteger)s {
-    return _gallery.next ? CGSizeMake(320,52) : CGSizeZero;
+    return _gallery.next ? CGSizeMake(v.bounds.size.width,52) : CGSizeZero;
 }
 - (UICollectionReusableView *)collectionView:(UICollectionView *)v viewForSupplementaryElementOfKind:(NSString *)kind atIndexPath:(NSIndexPath *)index {
     UICollectionReusableView *footer = [v dequeueReusableSupplementaryViewOfKind:kind withReuseIdentifier:@"more" forIndexPath:index];
@@ -416,7 +438,8 @@
         button = [UIButton buttonWithType:UIButtonTypeCustom];
         [button setTitleColor:[UIColor darkGrayColor] forState:UIControlStateNormal];
         button.tag = 701;
-        button.frame = CGRectMake(6,2,308,42);
+        button.frame = CGRectMake(6,2,v.bounds.size.width-12,42);
+        button.autoresizingMask = UIViewAutoresizingFlexibleWidth;
         [button addTarget:self action:@selector(more) forControlEvents:UIControlEventTouchUpInside];
         [footer addSubview:button];
     }

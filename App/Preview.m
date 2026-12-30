@@ -1,8 +1,7 @@
 #import "Preview.h"
+#import "Device.h"
 #import <ImageIO/ImageIO.h>
 #import <webp/decode.h>
-
-enum { MaxPreviewSide = 1440 };
 
 static void releasePixels(void *info, const void *data, size_t size) {
     free((void *)data);
@@ -10,13 +9,14 @@ static void releasePixels(void *info, const void *data, size_t size) {
 
 CGImageRef DockCreatePreview(NSData *data) {
     if (!data.length) return NULL;
+    const int maxSide = DockLowMemory() ? 960 : 1440;
     WebPDecoderConfig config;
     if (!WebPInitDecoderConfig(&config)) return NULL;
     if (WebPGetFeatures(data.bytes,data.length,&config.input)==VP8_STATUS_OK) {
         int w = config.input.width, h = config.input.height;
         if (w<=0 || h<=0 || (long long)w*h>6000000) return NULL;
-        if (MAX(w,h)>MaxPreviewSide) {
-            double scale = MaxPreviewSide/(double)MAX(w,h);
+        if (MAX(w,h)>maxSide) {
+            double scale = maxSide/(double)MAX(w,h);
             config.options.use_scaling = 1;
             config.options.scaled_width = w = MAX(1,(int)round(w*scale));
             config.options.scaled_height = h = MAX(1,(int)round(h*scale));
@@ -44,7 +44,7 @@ CGImageRef DockCreatePreview(NSData *data) {
     if (!source) return NULL;
     NSDictionary *opts = @{(__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
                            (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform:@YES,
-                           (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@(MaxPreviewSide)};
+                           (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@(maxSide)};
     CGImageRef image = CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)opts);
     CFRelease(source);
     return image;

@@ -1,4 +1,5 @@
 #import "Thumbnails.h"
+#import "ProbeMemory.h"
 #import "TileStorage.h"
 #import "Gallery.h"
 #import <sys/stat.h>
@@ -63,6 +64,34 @@ static NSData *makeWebP(void) {
     return task;
 }
 @end
+
+static void testLowMemory(NSData *encoded) {
+    simulatedMB = 256;
+    Fixture *api = [Fixture new];
+    api.fixture = encoded;
+    api.requests = [NSMutableArray array];
+    NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    Thumbnails *tiles = [[Thumbnails alloc] initWithAPI:api directory:dir];
+    [tiles setDiskLimitMB:0];
+    NSCache *memory = [tiles valueForKey:@"memory"];
+    check(memory.countLimit==32 && memory.totalCostLimit==32*DockBytes,@"Compact RAM cache");
+    NSArray *visible = @[@"a",@"b",@"c",@"d"];
+    NSArray *ahead = @[@"e",@"f",@"g",@"h",@"i",@"j",@"k",@"l"];
+    NSMutableDictionary *versions = [NSMutableDictionary dictionary];
+    for (NSString *uid in [visible arrayByAddingObjectsFromArray:ahead]) versions[uid]=@"1";
+    [tiles updateVersions:versions replacing:YES];
+    [tiles show:visible ahead:ahead];
+    until(^BOOL{ return [tiles cached:@"h"]!=nil; });
+    check(api.peak==2 && api.requests.count==8 && ![tiles cached:@"i"],@"Compact prefetch limits");
+    [tiles releaseMemory];
+    check(memory.countLimit==24,@"Memory warning handling");
+    [tiles setValue:@1 forKey:@"conserveUntil"];
+    [tiles show:@[] ahead:@[]];
+    check(memory.countLimit==32,@"Lost compact policy after memory warning");
+    [tiles stopClearingDisk:YES];
+    simulatedMB = 512;
+    puts("Compact tile cache, prefetch, concurrency and memory warning recovery passed.");
+}
 
 static void testFreshUploads(NSData *encoded) {
     Fixture *api = [Fixture new];
@@ -210,6 +239,7 @@ int main(void) {
     @autoreleasepool {
         Fixture *api = [Fixture new];
         api.fixture = makeWebP();
+        testLowMemory(api.fixture);
         testFreshUploads(api.fixture);
         testOfflineIndex(api.fixture);
         api.requests = [NSMutableArray array];

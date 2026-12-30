@@ -1,4 +1,5 @@
 #import "LocalPhotos.h"
+#import "Device.h"
 #import "Preview.h"
 #import "Server.h"
 #import <AssetsLibrary/AssetsLibrary.h>
@@ -49,7 +50,10 @@
                 ALAssetRepresentation *rep = asset.defaultRepresentation;
                 if (!rep || rep.size!=[entry[@"size"] longLongValue] ||
                     ![[asset valueForProperty:ALAssetPropertyDate] isEqual:entry[@"date"]]) { finish(nil); return; }
-                NSMutableData *data = rep.size<=6*1024*1024 ? [NSMutableData dataWithLength:(NSUInteger)rep.size] : nil;
+                // For larger files on a 256 MB phone, hash in chunks and use the
+                // system screen image instead of buffering the whole file.
+                long long budget = (DockLowMemory() ? 2 : 6) * 1024 * 1024;
+                NSMutableData *data = rep.size<=budget ? [NSMutableData dataWithLength:(NSUInteger)rep.size] : nil;
                 BOOL matched = DockMatchesChecksum(checksum,rep.size,^NSUInteger(uint8_t *buffer,long long offset,NSUInteger n) {
                     NSUInteger got = [rep getBytes:buffer fromOffset:offset length:n error:NULL];
                     if (data && got<=n) memcpy((uint8_t *)data.mutableBytes+offset,buffer,got);

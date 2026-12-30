@@ -1,10 +1,29 @@
+#import "Classic.h"
 #import "Account.h"
 #import "Settings.h"
+#import "Device.h"
+
+unsigned long long DockPhysicalMemory(void) {
+    return [NSProcessInfo processInfo].physicalMemory;
+}
 
 // Only the full-screen photo viewer rotates. The grid and forms use portrait layouts.
 @interface PortraitNavigation : UINavigationController
 @end
 @implementation PortraitNavigation
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    UINavigationBar *bar = self.navigationBar;
+    bar.translucent = NO;
+    UIImage *background = DockBarImage();
+    if (background) {
+        [bar setBackgroundImage:background forBarMetrics:UIBarMetricsDefault];
+        bar.tintColor = [UIColor whiteColor];
+        bar.titleTextAttributes = @{UITextAttributeTextColor:[UIColor whiteColor],
+            UITextAttributeTextShadowColor:[UIColor colorWithWhite:0 alpha:0.55],
+            UITextAttributeTextShadowOffset:[NSValue valueWithUIOffset:UIOffsetMake(0,-1)]};
+    }
+}
 - (NSUInteger)supportedInterfaceOrientations { return UIInterfaceOrientationMaskPortrait; }
 @end
 
@@ -68,7 +87,7 @@
         [self configure:api automatic:[prefs boolForKey:@"automatic"]];
     } else _window.rootViewController = [self form];
     [_window makeKeyAndVisible];
-    NSLog(@"PhotoDock 1.6.1 ready");
+    NSLog(@"PhotoDock %@ ready",[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"]);
     return YES;
 }
 - (void)applicationWillEnterForeground:(UIApplication *)app { if (_connected) [_photos resume]; }

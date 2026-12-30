@@ -1,4 +1,5 @@
 #import "Preview.h"
+#import "ProbeMemory.h"
 #import <ImageIO/ImageIO.h>
 #import <webp/encode.h>
 
@@ -18,7 +19,19 @@ static void checkGeometry(void) {
     check(CGRectEqualToRect(edge,CGRectMake(0,0,160,240)),@"Tap near the edge went past the image");
     check(DockZoomRect(portrait,portrait,CGPointZero).size.width==160,@"A matching aspect ratio must still zoom");
     check(DockZoomRect(CGSizeMake(320,10),portrait,CGPointZero).size.width==80,@"Panorama zoom exceeded 4x");
-    for (NSUInteger stride=340; stride<=500; stride+=160) {
+    CGSize screens[] = {{320,480}, {320,568}, {375,667}, {414,736}};
+    for (NSUInteger display=0; display<4; display++) {
+        CGSize screen = screens[display];
+        CGFloat side = DockTileSide(screen.width);
+        NSUInteger columns = (NSUInteger)floor((screen.width-4)/(side+4));
+        check(columns==(display<2 ? 4 : 5),@"Grid column count changed");
+        check(DockInsertedHeight(columns*3,screen.width)==3*(side+4),@"Refresh moved the grid");
+        check(DockInsertedHeight(1,screen.width)==0,@"One upload should not scroll a full row");
+        check(side*columns+4*(columns+1)<=screen.width && side>=70,@"Clipped grid");
+        check(CGSizeEqualToSize(DockFitSize(screen,screen),screen),@"Preview does not fill screen");
+    }
+    for (NSNumber *length in @[@320,@375,@414,@480,@568,@667,@736]) {
+        NSUInteger stride = length.unsignedIntegerValue+20;
         check(DockNearestPage(-100,stride,40)==0,@"Left bounce went past first photo");
         check(DockNearestPage(39*stride+300,stride,40)==39,@"Right bounce went past last photo");
         check(DockNearestPage(stride/2-1,stride,40)==0 && DockNearestPage(stride/2+1,stride,40)==1,@"Paging threshold incorrect");
@@ -38,9 +51,22 @@ static NSData *webp(int w, int h) {
 }
 static void checkDecode(void) {
     check(!DockCreatePreview(nil) && !DockCreatePreview([@"garbage" dataUsingEncoding:NSUTF8StringEncoding]),@"Invalid preview accepted");
-    CGImageRef wide = DockCreatePreview(webp(1920,1080));
+    simulatedMB = 512;
+    NSData *source = webp(1920,1080);
+    CGImageRef wide = DockCreatePreview(source);
     check(wide && CGImageGetWidth(wide)==1440 && CGImageGetHeight(wide)==810,@"WebP preview exceeds memory budget or changed aspect ratio");
+    NSMutableData *large = [NSMutableData data];
+    CGImageDestinationRef dest = CGImageDestinationCreateWithData((__bridge CFMutableDataRef)large,CFSTR("public.jpeg"),1,NULL);
+    CGImageDestinationAddImage(dest,wide,NULL);
+    check(CGImageDestinationFinalize(dest),@"Large JPEG fixture failed");
+    CFRelease(dest);
     CGImageRelease(wide);
+    simulatedMB = 256;
+    for (NSData *data in @[source,large]) {
+        CGImageRef compact = DockCreatePreview(data);
+        check(compact && CGImageGetWidth(compact)==960 && CGImageGetHeight(compact)==540,@"Budget on 256 MB devices");
+        CGImageRelease(compact);
+    }
     CGImageRef small = DockCreatePreview(webp(320,480));
     check(small && CGImageGetWidth(small)==320 && CGImageGetHeight(small)==480,@"Preview was needlessly upscaled");
     NSMutableData *jpeg = [NSMutableData data];
@@ -58,6 +84,6 @@ int main(void) {
     @autoreleasepool {
         checkGeometry();
         checkDecode();
-        puts("Viewer fitting, zoom focus, paging, orientation and bounded WebP/JPEG decoding passed.");
+        puts("Four iPhone layouts, paging, zoom, orientation and 256/512 MB WebP and JPEG budgets passed.");
     }
 }

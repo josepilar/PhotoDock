@@ -1,4 +1,5 @@
 #import "Thumbnails.h"
+#import "Device.h"
 #import "TileStorage.h"
 #import "Gallery.h"
 #import <CommonCrypto/CommonDigest.h>
@@ -45,7 +46,7 @@ enum { CheckingDisk, Waiting, Fetching, BackingOff, Failed };
 @property(nonatomic) NSUInteger diskHits, downloads;
 @property(nonatomic) NSUInteger diskLimit;
 @property(nonatomic) NSTimeInterval conserveUntil;
-@property(nonatomic) BOOL offline;
+@property(nonatomic) BOOL offline, lowMemory;
 @end
 
 @implementation Thumbnails
@@ -57,8 +58,9 @@ enum { CheckingDisk, Waiting, Fetching, BackingOff, Failed };
         _keys = [NSMutableDictionary dictionary];
         _jobs = [NSMutableDictionary dictionary];
         _memory = [NSCache new];
-        _memory.countLimit = 72;
-        _memory.totalCostLimit = DockBytes*72;
+        _lowMemory = DockLowMemory();
+        _memory.countLimit = _lowMemory ? 32 : 72;
+        _memory.totalCostLimit = DockBytes * _memory.countLimit;
     }
     return self;
 }
@@ -251,7 +253,8 @@ enum { CheckingDisk, Waiting, Fetching, BackingOff, Failed };
     }];
 }
 - (void)pump {
-    // Up to four active downloads/decodes. Only prefetch after the visible grid is ready.
+    // Only prefetch after the visible grid is ready.
+    NSUInteger limit = _lowMemory ? 2 : 4;
     NSUInteger busy = 0;
     for (TileJob *job in _jobs.allValues) if (job.state==Fetching) busy++;
     BOOL loading = NO;
@@ -264,7 +267,7 @@ enum { CheckingDisk, Waiting, Fetching, BackingOff, Failed };
         if (job.state==Failed) { if (i<_visibleCount) failed++; continue; }
         if (i<_visibleCount) loading = YES;
         if (job.state==Waiting && _offline) { job.state = Failed; continue; }
-        if (job.state==Waiting && busy < (i<_visibleCount ? 4U : 2U)) {
+        if (job.state==Waiting && busy < (i<_visibleCount ? limit : limit/2)) {
             [self fetch:job];
             busy++;
         }
@@ -278,7 +281,10 @@ enum { CheckingDisk, Waiting, Fetching, BackingOff, Failed };
 }
 - (void)show:(NSArray *)visible ahead:(NSArray *)ahead {
     if (_conserveUntil>[NSDate timeIntervalSinceReferenceDate]) ahead = @[];
-    else if (_conserveUntil) { _memory.countLimit = 72; _conserveUntil = 0; }
+    else {
+        if (_conserveUntil) { _memory.countLimit = _lowMemory ? 32 : 72; _conserveUntil = 0; }
+        if (_lowMemory && ahead.count>4) ahead = [ahead subarrayWithRange:NSMakeRange(0,4)];
+    }
     if (_firstStart==0 && visible.count) _firstStart = [NSDate timeIntervalSinceReferenceDate];
     _order = [visible arrayByAddingObjectsFromArray:ahead];
     _visibleCount = visible.count;

@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p .build
+python3 tests/check_devices.py
 /usr/bin/clang -fobjc-arc -fblocks -IApp -Wall -Werror -Wno-deprecated-declarations -framework Foundation App/Server.m App/FerryAPI.m tests/APIProbe.m -o .build/APIProbe
 python3 tests/mock.py
 webp="$(brew --prefix webp)"

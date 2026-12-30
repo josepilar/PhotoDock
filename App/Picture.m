@@ -1,7 +1,13 @@
 #import "Picture.h"
+#import "Device.h"
 #import "PhotoPage.h"
 #import "Preview.h"
 #import "Details.h"
+
+// Available from iOS 7. Declare the public selector for the 6.1 SDK.
+@interface UIViewController (DockScrollInsets)
+- (void)setAutomaticallyAdjustsScrollViewInsets:(BOOL)enabled;
+@end
 
 static const CGFloat PageGap = 20;
 
@@ -49,6 +55,8 @@ static const CGFloat PageGap = 20;
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
+    if ([self respondsToSelector:@selector(setAutomaticallyAdjustsScrollViewInsets:)])
+        [self setAutomaticallyAdjustsScrollViewInsets:NO];
     self.view.backgroundColor = [UIColor blackColor];
     _pager = [[UIScrollView alloc] initWithFrame:CGRectZero];
     _pager.pagingEnabled = YES;
@@ -208,8 +216,12 @@ static const CGFloat PageGap = 20;
     // Each page owns its request. Dropping it cancels the transfer, and a late
     // decode can only update that same page, never a recycled view.
     NSUInteger first = _index ? _index-1 : 0, last = MIN(_items.count-1,_index+1);
+    // Compact devices keep thumbnail placeholders for swiping but release the
+    // old full-size page (including its transfer) as soon as the swipe settles.
+    BOOL compact = DockLowMemory() || _conserveUntil>[NSDate timeIntervalSinceReferenceDate];
     for (NSNumber *key in _pages.allKeys) {
-        if (key.unsignedIntegerValue>=first && key.unsignedIntegerValue<=last) continue;
+        NSUInteger i = key.unsignedIntegerValue;
+        if (i==_index || (!compact && i>=first && i<=last)) continue;
         [_pages[key] removeFromSuperview];
         [_pages removeObjectForKey:key];
     }
@@ -235,7 +247,7 @@ static const CGFloat PageGap = 20;
     [page load:uid from:_offline ? nil : _api local:_local metadata:_details[uid]];
 }
 - (void)preload {
-    if (_moving || _closing || _conserveUntil>[NSDate timeIntervalSinceReferenceDate]) return;
+    if (_moving || _closing || DockLowMemory() || _conserveUntil>[NSDate timeIntervalSinceReferenceDate]) return;
     NSInteger first = (NSInteger)_index+_direction;
     PhotoPage *ahead = _pages[@(first)];
     if (ahead && !ahead.preview && !ahead.failed) [self loadAt:first];

@@ -1,6 +1,7 @@
 // Standalone UIKit smoke test for the device. Uses the app's own artwork.
 // No UIApplicationMain, window, credentials, user photos or network calls.
 #import "Picture.h"
+#import "ProbeMemory.h"
 #import "PhotoPage.h"
 #import "Thumbnails.h"
 #import "Details.h"
@@ -116,6 +117,63 @@ static void checkScreens(void) {
              @"runs":@[@{@"date":[NSDate date],@"count":@2}]}],@"history.png");
     puts("Native settings, key isolation, grid, backup history and photo info passed.");
 }
+static void checkLayouts(void) {
+    CGSize sizes[] = {{320,480},{320,568},{375,667},{414,736}};
+    NSArray *ids = @[@"a",@"b",@"c",@"d",@"e",@"f"];
+    Gallery *photos = [[Gallery new] merging:@{@"ids":ids,@"versions":@{}}
+                                     append:NO preserveTail:NO];
+    GridFixture *grid = [GridFixture new];
+    (void)grid.view;
+    [grid applyGallery:photos];
+    UICollectionView *collection = [grid valueForKey:@"grid"];
+    for (int i=0;i<4;i++) {
+        CGSize s = sizes[i];
+        grid.view.frame = CGRectMake(0,0,s.width,s.height-64);
+        [grid viewDidLayoutSubviews];
+        [collection layoutIfNeeded];
+        NSUInteger columns = i<2 ? 4 : 5;
+        NSCAssert(collection.bounds.size.width==s.width &&
+                  collection.bounds.size.height==s.height-108,@"grid clipped by bars");
+        UICollectionViewLayoutAttributes *last = [collection layoutAttributesForItemAtIndexPath:
+            [NSIndexPath indexPathForItem:columns-1 inSection:0]];
+        UICollectionViewLayoutAttributes *next = [collection layoutAttributesForItemAtIndexPath:
+            [NSIndexPath indexPathForItem:columns inSection:0]];
+        NSCAssert(last && next && CGRectGetMinY(last.frame)==4 &&
+                  CGRectGetMaxX(last.frame)<=s.width && CGRectGetMinY(next.frame)>CGRectGetMaxY(last.frame),
+                  @"wrong number of columns");
+    }
+    puts("UIKit grid layouts passed at 320x480, 320x568, 375x667 and 414x736.");
+}
+
+static void checkCompactViewer(void) {
+    simulatedMB = 256;
+    ViewerFixture *api = [ViewerFixture new];
+    api.requests = [NSMutableArray array];
+    Picture *viewer = [[Picture alloc] initWithAPI:api items:@[@"a",@"b",@"c",@"d"] index:1];
+    viewer.view.frame = CGRectMake(0,0,320,568);
+    [viewer viewDidLayoutSubviews];
+    pump(0.7);
+    NSCAssert(viewer.current.preview && [api.requests isEqual:@[@"b"]],@"prefetch on compact device");
+    UIScrollView *pager = [viewer valueForKey:@"pager"];
+    [pager setContentOffset:CGPointMake(2*pager.bounds.size.width,0) animated:NO];
+    [viewer settle];
+    pump(0.7);
+    NSCAssert((viewer.current.preview && [api.requests isEqual:@[@"b",@"c"]]),@"compact swipe did not load the photo");
+    for (PhotoPage *page in [[viewer valueForKey:@"pages"] allValues])
+        NSCAssert(page==viewer.current || !page.preview,@"retained a large neighbor");
+    for (NSValue *value in @[[NSValue valueWithCGSize:CGSizeMake(568,320)],
+                              [NSValue valueWithCGSize:CGSizeMake(375,667)],
+                              [NSValue valueWithCGSize:CGSizeMake(736,414)]]) {
+        CGSize size = value.CGSizeValue;
+        viewer.view.frame = (CGRect){CGPointZero,size};
+        [viewer viewDidLayoutSubviews];
+        NSCAssert(CGSizeEqualToSize(viewer.current.frame.size,size) &&
+                  [viewer.navigationItem.title isEqual:@"3 of 4"],@"rotation lost current page");
+    }
+    simulatedMB = 0;
+    puts("Compact swipe, rotation and single preview retention passed.");
+}
+
 // UIApplicationMain normally initializes the font service on iOS 6.
 extern void UIApplicationInitialize(void);
 int main(void) {
@@ -154,7 +212,8 @@ int main(void) {
             CGRect before = viewer.current.frame;
             render(viewer.view,@"shown.png");
             pump(3.3);
-            NSCAssert(([api.requests isEqual:@[@"b",@"c",@"a"]]),@"preview priority");
+            NSArray *expected = DockLowMemory() ? @[@"b"] : @[@"b",@"c",@"a"];
+            NSCAssert([api.requests isEqual:expected],@"preview priority");
             NSCAssert(top.alpha==0 && bottom.alpha==0 && CGRectEqualToRect(before,viewer.current.frame),@"idle fade");
             render(viewer.view,@"hidden.png");
             [viewer toggleControls];
@@ -191,6 +250,8 @@ int main(void) {
             [viewer viewDidDisappear:NO];
             puts("Viewer UIKit checks passed.");
             checkScreens();
+            checkLayouts();
+            checkCompactViewer();
         } @catch (NSException *error) {
             fprintf(stderr,"UIKit probe: %s\n",error.reason.UTF8String);
             return 1;

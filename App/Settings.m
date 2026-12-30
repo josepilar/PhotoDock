@@ -1,3 +1,4 @@
+#import "Classic.h"
 #import "Settings.h"
 #import "Details.h"
 #import "Account.h"
@@ -24,6 +25,7 @@ static UITableViewCell *row(NSString *title,NSString *value,BOOL disclosure) {
 - (instancetype)init { return [super initWithStyle:UITableViewStyleGrouped]; }
 - (void)viewDidLoad {
     [super viewDidLoad];
+    DockStyleTable(self.tableView);
     self.title = @"Settings";
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(done)];
     NSUserDefaults *prefs = NSUserDefaults.standardUserDefaults;
@@ -74,7 +76,9 @@ static UITableViewCell *row(NSString *title,NSString *value,BOOL disclosure) {
     return @[@"Connection",@"Backup",@"Storage"][section];
 }
 - (NSString *)tableView:(UITableView *)view titleForFooterInSection:(NSInteger)section {
-    return section==2 ? @"PhotoDock 1.6.1" : nil;
+    if (section!=2) return nil;
+    NSString *version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+    return version ? [@"PhotoDock " stringByAppendingString:version] : @"PhotoDock";
 }
 - (UITableViewCell *)tableView:(UITableView *)view cellForRowAtIndexPath:(NSIndexPath *)path {
     if (path.section==0) {
@@ -122,6 +126,7 @@ static UITableViewCell *row(NSString *title,NSString *value,BOOL disclosure) {
 - (UITextField *)input:(NSString *)placeholder secure:(BOOL)secure {
     UITextField *field = [[UITextField alloc] initWithFrame:CGRectMake(12,10,274,25)];
     field.font = [UIFont systemFontOfSize:16];
+    field.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     field.autocorrectionType = UITextAutocorrectionTypeNo;
     field.autocapitalizationType = UITextAutocapitalizationTypeNone;
     field.secureTextEntry = secure;
@@ -134,6 +139,7 @@ static UITableViewCell *row(NSString *title,NSString *value,BOOL disclosure) {
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
+    DockStyleTable(self.tableView);
     self.title = _connected ? @"Server" : @"Connect to Immich";
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:_connected ? @"Save" : @"Connect"
         style:UIBarButtonItemStyleDone target:self action:@selector(save)];
@@ -243,7 +249,9 @@ static UITableViewCell *row(NSString *title,NSString *value,BOOL disclosure) {
 - (UITableViewCell *)tableView:(UITableView *)view cellForRowAtIndexPath:(NSIndexPath *)path {
     if (path.section<=1) {
         UITableViewCell *cell = row(nil,nil,NO);
-        [cell.contentView addSubview:path.section ? _field : _address];
+        UITextField *field = path.section ? _field : _address;
+        field.frame = CGRectMake(12,10,cell.contentView.bounds.size.width-24,25);
+        [cell.contentView addSubview:field];
         return cell;
     }
     if (!_connected) {

@@ -1,4 +1,6 @@
 #import "Preview.h"
+#import "TileStorage.h"
+#import <sys/stat.h>
 #import "ProbeMemory.h"
 #import <ImageIO/ImageIO.h>
 #import <webp/encode.h>
@@ -99,9 +101,79 @@ static void checkCache(void) {
     puts("Viewer cache byte limit, recency, replacement, oversize and session isolation passed.");
 }
 
+static NSData *readPreview(DockPreviewCache *cache, NSString *key) {
+    __block BOOL done = NO;
+    __block NSData *value = nil;
+    [cache readDataForKey:key reply:^(NSData *data) {
+        check(NSThread.isMainThread,@"Preview callback left the UI thread");
+        value = data;
+        done = YES;
+    }];
+    NSDate *timeout = [NSDate dateWithTimeIntervalSinceNow:10];
+    while (!done && timeout.timeIntervalSinceNow>0)
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode,0.003,false);
+    check(done,@"Preview I/O timed out");
+    return value;
+}
+static void checkSpill(void) {
+    simulatedMB = 512;
+    DockPreviewCache *cache = [DockPreviewCache compressedCache];
+    NSUInteger ram = [[cache valueForKey:@"limit"] unsignedIntegerValue];
+    NSUInteger disk = [[cache valueForKey:@"diskLimit"] unsignedIntegerValue];
+    check(DockDecodedPreviewBytes()+ram+disk==150000000,@"Combined viewer budget");
+    NSData *sample = [NSMutableData dataWithLength:1000000];
+    for (int i=0;i<8;i++) [cache setObject:sample forKey:@(i).stringValue cost:sample.length];
+    check(![cache valueForKey:@"storage"],@"A short session created files");
+    [cache setObject:sample forKey:@"8" cost:sample.length];
+    check(![cache objectForKey:@"0"] && [readPreview(cache,@"0") isEqual:sample],@"First spill lost data");
+    TileStorage *storage = [cache valueForKey:@"storage"];
+    NSString *path = [storage valueForKey:@"directory"];
+    check([path.lastPathComponent hasPrefix:@"ferry-previews-"],@"Preview data outside temporary folder");
+
+    // Read an older file just before the disk budget fills. It should outlive
+    // less recently used files, even when there are more than 128 photos.
+    for (int i=9;i<136;i++) {
+        [cache setObject:sample forKey:@(i).stringValue cost:sample.length];
+        if (i==105) check([readPreview(cache,@"0") isEqual:sample],@"Premature eviction");
+        if (i%8==7) {
+            check(!readPreview(cache,@"missing"),@"Unexpected cache hit");
+            check(storage.usedBytes<=disk,@"Temporary preview disk limit exceeded");
+        }
+    }
+    check(!readPreview(cache,@"1") && [readPreview(cache,@"0") isEqual:sample],@"Disk eviction ignored recency");
+    check(storage.usedBytes>disk-2000000,@"Disk cache underfilled");
+    unsigned long long measured = 0;
+    NSFileManager *fm = NSFileManager.defaultManager;
+    for (NSString *name in [fm contentsOfDirectoryAtPath:path error:NULL]) {
+        struct stat info;
+        check(!lstat([path stringByAppendingPathComponent:name].fileSystemRepresentation,&info),@"Missing temporary file");
+        measured += MAX(info.st_size,info.st_blocks*512LL);
+    }
+    check(measured==storage.usedBytes && measured+ram+DockDecodedPreviewBytes()<=150000000,@"Actual cache allocation exceeded 150 MB");
+
+    // Closing while a write is pending must purge just that viewer's files.
+    [cache setObject:sample forKey:@"last" cost:sample.length];
+    [cache discard];
+    [cache setObject:sample forKey:@"late" cost:sample.length];
+    check(!readPreview(cache,@"late"),@"A late callback repopulated a closed session");
+    simulatedMB = 256;
+    DockPreviewCache *other = [DockPreviewCache compressedCache];
+    check(!readPreview(other,@"0"),@"Another viewer inherited private previews");
+    check(DockDecodedPreviewBytes()+[[other valueForKey:@"limit"] unsignedIntegerValue]+
+          [[other valueForKey:@"diskLimit"] unsignedIntegerValue]==150000000,@"Compact viewer budget");
+    NSData *large = [NSMutableData dataWithLength:3*1024*1024];
+    [other setObject:large forKey:@"large" cost:large.length];
+    check([readPreview(other,@"large") isEqual:large],@"Large compressed response was dropped");
+    check(![fm fileExistsAtPath:path],@"Closed preview directory survived cleanup");
+    [other discard];
+    simulatedMB = 0;
+    puts("150 MB viewer budget, RAM overflow, actual file sizes, recency, isolation and cleanup passed.");
+}
+
 int main(void) {
     @autoreleasepool {
         checkCache();
+        checkSpill();
         checkGeometry();
         checkDecode();
         puts("Four iPhone layouts, paging, zoom, orientation and 256/512 MB WebP and JPEG budgets passed.");

@@ -12,7 +12,7 @@ webp="$(brew --prefix webp)"
 .build/TileProbe
 /usr/bin/clang -fobjc-arc -fblocks -IApp -Wall -Werror \
     -I"$webp/include" -L"$webp/lib" -lwebp -framework Foundation -framework CoreGraphics -framework ImageIO \
-    App/Preview.m tests/PreviewProbe.m -o .build/PreviewProbe
+    App/Preview.m App/TileStorage.m tests/PreviewProbe.m -o .build/PreviewProbe
 .build/PreviewProbe
 /usr/bin/clang -fobjc-arc -fblocks -IApp -Wall -Werror -Wno-deprecated-declarations -framework Foundation \
     App/Server.m App/Gallery.m tests/GalleryProbe.m -o .build/GalleryProbe

@@ -8,8 +8,8 @@
 <key>CFBundleIdentifier</key><string>local.photoferry.legacy</string>
 <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.7.1</string>
-<key>CFBundleVersion</key><string>11</string>
+<key>CFBundleShortVersionString</key><string>1.7.2</string>
+<key>CFBundleVersion</key><string>12</string>
 <key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
 <key>CFBundleIconFiles</key><array><string>DockIcon.png</string><string>DockIcon@2x.png</string><string>DockIcon-Small.png</string><string>DockIcon-Small@2x.png</string>
 <string>DockIcon-Small@3x.png</string>

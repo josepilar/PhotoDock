@@ -146,6 +146,8 @@ static const CGFloat PageGap = 20;
 }
 - (void)clearPreviews {
     // Pages have weak references. Late callbacks cannot repopulate a purged cache.
+    [_recentImages discard];
+    [_previewData discard];
     _recentImages = nil;
     _previewData = nil;
 }
@@ -261,9 +263,8 @@ static const CGFloat PageGap = 20;
     if (!page) return;
     NSString *uid = _items[index];
     if (!_recentImages && _conserveUntil<=[NSDate timeIntervalSinceReferenceDate]) {
-        BOOL compact = DockLowMemory();
-        _recentImages = [[DockPreviewCache alloc] initWithByteLimit:(compact ? 8 : 24)*1024*1024];
-        _previewData = [[DockPreviewCache alloc] initWithByteLimit:(compact ? 2 : 8)*1024*1024];
+        _recentImages = [[DockPreviewCache alloc] initWithByteLimit:DockDecodedPreviewBytes()];
+        _previewData = [DockPreviewCache compressedCache];
     }
     page.recentImages = _recentImages;
     page.previewData = _previewData;

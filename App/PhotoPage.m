@@ -103,8 +103,15 @@
     // asking Immich. A decoded hit is ready in the same frame.
     UIImage *image = [_recentImages objectForKey:identifier];
     if (image) { [self display:image problem:nil]; return; }
-    NSData *bytes = [_previewData objectForKey:identifier];
-    if (bytes) { [self decode:bytes identifier:identifier]; return; }
+    DockPreviewCache *cache = _previewData;
+    if (!cache) { [self loadUncached:identifier from:api local:local metadata:metadata]; return; }
+    __weak PhotoPage *weak = self;
+    [cache readDataForKey:identifier reply:^(NSData *bytes) {
+        if (bytes) [weak decode:bytes identifier:nil];
+        else [weak loadUncached:identifier from:api local:local metadata:metadata];
+    }];
+}
+- (void)loadUncached:(NSString *)identifier from:(FerryAPI *)api local:(LocalPhotos *)local metadata:(NSDictionary *)metadata {
     [_spinner startAnimating];
     __weak PhotoPage *weak = self;
     if (local && metadata) {
@@ -157,7 +164,8 @@
             dispatch_async(dispatch_get_main_queue(), ^{
                 PhotoPage *page = weak;
                 if (!page) return;
-                if (image) [page.previewData setObject:data forKey:identifier cost:data.length];
+                // A cached response already has a home. Keep just one compressed copy.
+                if (image && identifier) [page.previewData setObject:data forKey:identifier cost:data.length];
                 [page display:image problem:nil];
             });
         }

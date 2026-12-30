@@ -69,7 +69,10 @@ static unsigned long long cost(struct stat *info) {
     return _usedBytes<=budget;
 }
 - (void)resizeToMB:(NSUInteger)megabytes {
-    _limit = MIN(megabytes,(NSUInteger)DockMaximumCacheMB) * (unsigned long long)DockBytesPerMB;
+    [self resizeToBytes:MIN(megabytes,(NSUInteger)DockMaximumCacheMB) * DockBytesPerMB];
+}
+- (void)resizeToBytes:(NSUInteger)bytes {
+    _limit = bytes;
     if (!_limit) {
         [[NSFileManager defaultManager] removeItemAtPath:_directory error:NULL];
         _oldestFirst = nil;

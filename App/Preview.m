@@ -1,5 +1,7 @@
 #import "Preview.h"
 #import "Device.h"
+#import "TileStorage.h"
+#import <CommonCrypto/CommonDigest.h>
 #import <ImageIO/ImageIO.h>
 #import <webp/decode.h>
 
@@ -70,10 +72,33 @@ NSUInteger DockNearestPage(CGFloat offset, CGFloat stride, NSUInteger count) {
     return MIN(count-1,(NSUInteger)floor(offset/stride+0.5));
 }
 
+NSUInteger DockDecodedPreviewBytes(void) {
+    return (DockLowMemory() ? 8 : 24)*1024*1024;
+}
+
+static dispatch_queue_t previewIO(void) {
+    static dispatch_queue_t queue;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ queue = dispatch_queue_create("local.photoferry.preview-io",DISPATCH_QUEUE_SERIAL); });
+    return queue;
+}
+
+// Keep server identifiers out of filenames and accept no path components.
+static NSString *previewKey(NSString *key) {
+    NSData *input = [key dataUsingEncoding:NSUTF8StringEncoding];
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(input.bytes,(CC_LONG)input.length,digest);
+    char name[2*sizeof(digest)+1];
+    for (size_t i=0; i<sizeof(digest); i++) snprintf(name+2*i,3,"%02x",digest[i]);
+    return [NSString stringWithUTF8String:name];
+}
+
 @implementation DockPreviewCache {
     NSMutableDictionary *_entries;
     NSMutableArray *_oldestFirst;
-    NSUInteger _used, _limit;
+    NSUInteger _used, _limit, _diskLimit;
+    TileStorage *_storage;
+    BOOL _discarded;
 }
 - (instancetype)initWithByteLimit:(NSUInteger)limit {
     if ((self = [super init])) {
@@ -82,6 +107,60 @@ NSUInteger DockNearestPage(CGFloat offset, CGFloat stride, NSUInteger count) {
         _oldestFirst = [NSMutableArray array];
     }
     return self;
+}
++ (instancetype)compressedCache {
+    NSUInteger ram = (DockLowMemory() ? 2 : 8)*1024*1024;
+    DockPreviewCache *cache = [[self alloc] initWithByteLimit:ram];
+    cache->_diskLimit = DockViewerCacheBytes - DockDecodedPreviewBytes() - ram;
+    return cache;
+}
+- (void)spill:(NSData *)bytes forKey:(NSString *)key {
+    if (!_diskLimit || !bytes.length || bytes.length>_diskLimit) return;
+    if (!_storage) {
+        // The app also removes leftover ferry-* temporary files at launch.
+        NSString *name = [@"ferry-previews-" stringByAppendingString:[[NSUUID UUID] UUIDString]];
+        NSString *directory = [NSTemporaryDirectory() stringByAppendingPathComponent:name];
+        _storage = [[TileStorage alloc] initWithDirectory:directory];
+        TileStorage *storage = _storage;
+        NSUInteger limit = _diskLimit;
+        dispatch_async(previewIO(), ^{ [storage resizeToBytes:limit]; });
+    }
+    TileStorage *storage = _storage;
+    dispatch_async(previewIO(), ^{
+        @autoreleasepool {
+            NSDictionary *fs = [NSFileManager.defaultManager attributesOfFileSystemForPath:NSTemporaryDirectory() error:NULL];
+            if ([fs[NSFileSystemFreeSize] unsignedLongLongValue] < bytes.length + 32*DockBytesPerMB) return;
+            [storage write:bytes forKey:previewKey(key)];
+        }
+    });
+}
+- (void)readDataForKey:(NSString *)key reply:(void (^)(NSData *))reply {
+    NSData *hit = [self objectForKey:key];
+    TileStorage *storage = _storage;
+    if (hit || !storage) { reply(hit); return; }
+    __weak DockPreviewCache *weak = self;
+    dispatch_async(previewIO(), ^{
+        @autoreleasepool {
+            NSString *file = previewKey(key);
+            NSData *data = [storage contains:file] ? [storage read:file] : nil;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                DockPreviewCache *cache = weak;
+                reply(cache && !cache->_discarded ? data : nil);
+            });
+        }
+    });
+}
+- (void)discard {
+    _discarded = YES;
+    _entries = nil;
+    _oldestFirst = nil;
+    TileStorage *storage = _storage;
+    _storage = nil;
+    // Purge after all earlier writes, even on a quick close and reopen.
+    if (storage) dispatch_async(previewIO(), ^{ [storage resizeToMB:0]; });
+}
+- (void)dealloc {
+    [self discard];
 }
 - (id)objectForKey:(NSString *)key {
     NSArray *entry = _entries[key];
@@ -96,10 +175,18 @@ NSUInteger DockNearestPage(CGFloat offset, CGFloat stride, NSUInteger count) {
     [_oldestFirst removeObject:key];
 }
 - (void)setObject:(id)object forKey:(NSString *)key cost:(NSUInteger)cost {
-    if (!object || !cost || cost>_limit) return;
+    if (_discarded || !object || !cost) return;
+    if (cost>_limit) {
+        if (_diskLimit) [self spill:object forKey:key];
+        return;
+    }
     if (_entries[key]) [self remove:key];
     // Bound both image storage and bookkeeping for very small responses.
-    while (_used>_limit-cost || _oldestFirst.count>=128) [self remove:_oldestFirst[0]];
+    while (_used>_limit-cost || _oldestFirst.count>=128) {
+        NSString *oldest = _oldestFirst[0];
+        if (_diskLimit) [self spill:_entries[oldest][0] forKey:oldest];
+        [self remove:oldest];
+    }
     _entries[key] = @[object,@(cost)];
     [_oldestFirst addObject:key];
     _used += cost;

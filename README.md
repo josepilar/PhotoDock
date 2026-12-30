@@ -10,14 +10,14 @@ Back up Camera Roll photos to [Immich](https://immich.app/) and browse your libr
 
 - **Back up still photos.** Open PhotoDock on your saved Wi-Fi network to upload originals, including screenshots. It tracks successful uploads and accepts Immich's duplicate confirmations. Videos are skipped. PhotoDock never deletes photos from the phone or server.
 - **Browse your library.** Pull down to refresh the grid. Tap a photo to open it, swipe between photos, pinch or double-tap to zoom, and rotate for landscape. Tap once to toggle the controls. You can view photo details, run a slideshow, or share a resized preview.
-- **Browse offline.** PhotoDock caches thumbnails and selected photo details. When available, it can use a matching Camera Roll photo for a larger view. Remote originals are never downloaded. The default cache limit is **100 MB**.
+- **Browse offline.** PhotoDock caches thumbnails and selected photo details. When available, it can use a matching Camera Roll photo for a larger view. Remote originals are never downloaded. The default offline thumbnail cache limit is **100 MB**.
 
 > [!IMPORTANT]
 > **Auto Upload is on at first setup.** It covers all existing still images in the Camera Roll, including saved images and screenshots. Originals can contain location data. To browse only, turn off **Auto Upload** before tapping **Connect** and use a read-only key.
 
 ## Compatibility
 
-PhotoDock 1.7.1 targets **iOS 6.0 through 10.3.x** on jailbroken iPhones and iPod touch devices. Check the iOS version installed on the device, even if the model is listed. The same 32-bit ARMv7 package covers this range. [iOS 11 dropped 32-bit apps](https://developer.apple.com/support/upcoming-requirements/). iOS 5 and earlier lack several of the UIKit controls PhotoDock uses.
+PhotoDock 1.7.2 targets **iOS 6.0 through 10.3.x** on jailbroken iPhones and iPod touch devices. Check the iOS version installed on the device, even if the model is listed. The same 32-bit ARMv7 package covers this range. [iOS 11 dropped 32-bit apps](https://developer.apple.com/support/upcoming-requirements/). iOS 5 and earlier lack several of the UIKit controls PhotoDock uses.
 
 | Device | Target iOS versions | Hardware testing |
 | --- | --- | --- |
@@ -39,7 +39,7 @@ The ranges follow [Apple’s hardware compatibility tables](https://developer.ap
 
 - The grid uses four or five columns according to the available width. Some iOS versions may scale the app in compatibility mode.
 - On devices with 256 MB of RAM, PhotoDock loads one large preview at a time, uses smaller previews and limits thumbnail requests. Uploads still send the original files.
-- The viewer budgets up to 24 MiB for decoded images and 8 MiB for compressed previews, or 8 MiB and 2 MiB on 256 MB devices. The disk cache limit is independent of these budgets.
+- The 150 MB viewer cache includes up to 24 MiB of decoded images and 8 MiB of compressed previews in RAM, or 8 MiB and 2 MiB on 256 MB devices. The remaining budget is available for temporary storage. Each viewer uses a separate folder, which PhotoDock removes on exit. If the app is interrupted, it removes leftover files at the next launch.
 
 **Testing another device?** [Open an issue](https://github.com/josepilar/PhotoDock/issues/new) with the model, iOS version, PhotoDock version and Immich version. Mention whether installation, connecting, browsing, opening a photo, rotation and a test upload worked. Use a test account and sample images. Omit serial numbers, device IDs, network names, addresses, keys and personal photos.
 
@@ -118,8 +118,8 @@ Check the model identifier and iOS version printed by the helper, then enter the
 ## Everyday use
 
 - **Backup** runs when you open or return to PhotoDock on the saved Wi-Fi network. iOS can suspend the app in the background. Reopen it to resume, or tap **Sync** to start a manual scan even when Auto Upload is off. Pulling down refreshes the gallery.
-- **Full-screen previews** stay in RAM while you swipe. Recent photos can reappear immediately. Older Immich previews can be decoded again without another download. Returning to the grid clears this temporary cache and keeps your offline thumbnails. Long sessions or an iOS memory warning can evict older previews sooner.
-- **Storage** lets you set **Cache Limit** from Off to 500 MB in 5 MB steps. **Clear Cache** removes offline thumbnails and photo details while preserving photos and backup history. The limit applies to the cache, excluding temporary uploads and history.
+- **Full-screen previews** have a separate **150 MB** temporary cache. Recent photos stay in RAM. As you swipe further, older compressed Immich previews move to temporary files and can reopen without another download. Returning to the grid clears this cache and keeps your offline thumbnails. A memory warning can clear previews sooner, and the app skips writes when storage is low.
+- **Storage** lets you set the offline thumbnail **Cache Limit** from Off to 500 MB in 5 MB steps. **Clear Cache** removes offline thumbnails and photo details while preserving photos and backup history. The limit applies to the cache, excluding temporary uploads and history.
 - **Server** lets you change the address or key. Saving a replacement starts a separate backup history with Auto Upload off. To change the saved Wi-Fi network, disconnect and reconnect on the new network. Check the Auto Upload switch again before connecting.
 
 ## Privacy and security

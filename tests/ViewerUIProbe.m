@@ -208,23 +208,29 @@ static void checkViewerCache(void) {
     NSCAssert(![viewer valueForKey:@"recentImages"] && ![viewer valueForKey:@"previewData"] &&
               ![[viewer valueForKey:@"pages"] count],@"closed viewer retained images");
 
-    // A tiny decoded budget forces a hit on the compressed copy.
+    // Tiny RAM budgets force a real disk write and a hit on the temporary copy.
     simulatedMB = 256;
     [api.requests removeAllObjects];
     viewer = [[Picture alloc] initWithAPI:api items:items index:0];
     [viewer setValue:[[DockPreviewCache alloc] initWithByteLimit:1] forKey:@"recentImages"];
-    [viewer setValue:[[DockPreviewCache alloc] initWithByteLimit:1024*1024] forKey:@"previewData"];
+    DockPreviewCache *compressed = [DockPreviewCache compressedCache];
+    [compressed setValue:@1 forKey:@"limit"];
+    [viewer setValue:compressed forKey:@"previewData"];
     viewer.view.frame = CGRectMake(0,0,320,480);
     [viewer viewDidLayoutSubviews];
     pump(0.5);
     visit(viewer,1); pump(0.5);
     visit(viewer,0); pump(0.5);
-    NSCAssert((viewer.current.preview && [api.requests isEqual:@[@"a",@"b"]]),@"compressed cache miss");
+    NSCAssert((viewer.current.preview && [api.requests isEqual:@[@"a",@"b"]]),@"disk preview cache miss");
+    NSString *directory = [compressed valueForKeyPath:@"storage.directory"];
+    NSCAssert([NSFileManager.defaultManager fileExistsAtPath:directory],@"missing temporary previews");
     [viewer didReceiveMemoryWarning];
+    pump(0.2);
+    NSCAssert(![NSFileManager.defaultManager fileExistsAtPath:directory],@"temporary previews survived purge");
     NSCAssert(![viewer valueForKey:@"recentImages"] && ![viewer valueForKey:@"previewData"] && viewer.current.preview,
               @"memory warning did not preserve just the active photo");
     simulatedMB = 0;
-    puts("Backtracking loaded four photos once, skipped the spinner, reused encoded data and cleared on exit or memory pressure.");
+    puts("Backtracking loaded four photos once, skipped the spinner, reused a preview from disk and cleared on exit or memory pressure.");
 }
 
 // UIApplicationMain normally initializes the font service on iOS 6.

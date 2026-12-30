@@ -4,7 +4,7 @@
 
 Back up Camera Roll photos to [Immich](https://immich.app/) and browse your library on an **iPhone or iPod touch running iOS 6–10**. PhotoDock is an independent, native Objective-C app. Once installed, it talks directly to your server over Wi-Fi. Your Mac can be off.
 
-[Compatibility](#compatibility) · [API key permissions](#immich-api-key) · [Build and install](#build-and-install) · [First connection](#first-connection) · [Troubleshooting](#troubleshooting)
+[Download](https://github.com/josepilar/PhotoDock/releases/latest) · [Compatibility](#compatibility) · [API key permissions](#immich-api-key) · [Build and install](#build-and-install) · [First connection](#first-connection) · [Troubleshooting](#troubleshooting)
 
 ## What it does
 
@@ -59,9 +59,15 @@ See [Immich account settings](https://docs.immich.app/features/user-settings/) a
 
 ## Build and install
 
-These instructions assume a **jailbroken device with Cydia** and a compatible iOS version from the table above. The repository contains source code. You supply the SDK and build the package on macOS.
+These instructions assume a **jailbroken device with Cydia** and a compatible iOS version from the table above. Choose a [release download](https://github.com/josepilar/PhotoDock/releases/latest) or build from source.
 
-### 1. Build on a Mac
+| File | Installation |
+| --- | --- |
+| [PhotoDock-Cydia.zip](https://github.com/josepilar/PhotoDock/releases/latest/download/PhotoDock-Cydia.zip) | Recommended for a Mac with Python 3. Extract it, open Terminal in the extracted folder, and follow [Install with Cydia](#install-with-cydia). No SDK or compiler needed. |
+| [PhotoDock.deb](https://github.com/josepilar/PhotoDock/releases/latest/download/PhotoDock.deb) | Use a Debian package installer on your jailbroken device. |
+| [PhotoDock.ipa](https://github.com/josepilar/PhotoDock/releases/latest/download/PhotoDock.ipa) | Requires an installer that supports ad hoc signatures. Apple’s standard USB installer will reject this file. |
+
+### Optional build from source
 
 You'll need Xcode Command Line Tools, Homebrew, Python 3.10 or newer, and your own copy of `iPhoneOS6.1.sdk` from Xcode 4.6.x. Set `IOS_SDK` to the absolute path of your SDK directory. Run these commands in the same terminal.
 
@@ -78,7 +84,7 @@ python3 tests/verify.py
 
 Setup fetches the linker and WebP sources into `.build/`. The tests use generated data and a loopback server, so you can run them without a phone, an Immich account, or a key. The verifier checks the ARMv7 executable against the SDK, compares the package contents, and validates the icons and Cydia index.
 
-### 2. Install with Cydia
+### Install with Cydia
 
 Connect the Mac and phone to the same trusted private network. Start the temporary package source on the Mac.
 
@@ -92,7 +98,11 @@ python3 tools/serve.py --port 8087
 
 The temporary source uses plain HTTP and an unsigned package index. Only use it on a trusted LAN. It serves the package and index from `dist/cydia/`. If your Mac uses a different interface from `en0`, pass `--ip` followed by the Mac's private network address.
 
-The build also produces `dist/PhotoDock.ipa`. Its ad hoc signature won't work with Apple's standard USB installer. Use the Cydia package for the installation above.
+### Maintainer builds
+
+Use [Build PhotoDock → Run workflow](https://github.com/josepilar/PhotoDock/actions/workflows/release.yml) to build all three downloads without publishing a release. The **PhotoDock** artifact is available for 14 days. Pushing a tag matching the app version, such as `v1.7.2`, also creates a public GitHub Release. Bump the short version and build number in `App/Info.plist` before tagging a new version.
+
+The workflow runs only the package verifier. Run `tests/run.sh` locally for the full offline suite. The runner checks out the pinned SDK revision from the repository named by the `IOS_SDK_REPOSITORY` Actions secret (`owner/repository`). It needs read access to that source. The SDK stays outside the release files. No Immich account, device credentials or signing certificates are needed.
 
 ## First connection
 

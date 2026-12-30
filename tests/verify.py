@@ -60,8 +60,8 @@ with zipfile.ZipFile(base/'dist/PhotoDock.ipa') as ipa, tarfile.open(fileobj=io.
     assert (app/'PhotoDock-License.txt').read_bytes()==(base/'LICENSE').read_bytes()
     info=plistlib.loads((app/'Info.plist').read_bytes())
     assert info['CFBundleDisplayName']=='PhotoDock'
-    assert info['CFBundleVersion']=='12' and info['CFBundleShortVersionString']=='1.7.2'
-    assert fields['Version']=='1.7.2-12'
+    assert info==plistlib.loads((base/'App/Info.plist').read_bytes())
+    assert fields['Version']==info['CFBundleShortVersionString']+'-'+info['CFBundleVersion']
     assert set(info['UISupportedInterfaceOrientations'])=={
         'UIInterfaceOrientationPortrait','UIInterfaceOrientationLandscapeLeft','UIInterfaceOrientationLandscapeRight'}
     assert set(info['CFBundleIconFiles'])==set(icons)

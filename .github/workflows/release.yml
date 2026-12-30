@@ -2,6 +2,11 @@ name: Build PhotoDock
 
 on:
   workflow_dispatch:
+    inputs:
+      use_intel:
+        description: Use an Intel Mac (macos-26-intel)
+        type: boolean
+        default: false
   push:
     tags: ['v*']
 
@@ -10,7 +15,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.use_intel && 'macos-26-intel' || 'macos-latest' }}
     timeout-minutes: 20
     env:
       IOS_SDK: ${{ github.workspace }}/.build/legacy/iPhoneOS6.1.sdk

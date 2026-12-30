@@ -69,3 +69,39 @@ NSUInteger DockNearestPage(CGFloat offset, CGFloat stride, NSUInteger count) {
     if (!count || stride<=0 || offset<=0) return 0;
     return MIN(count-1,(NSUInteger)floor(offset/stride+0.5));
 }
+
+@implementation DockPreviewCache {
+    NSMutableDictionary *_entries;
+    NSMutableArray *_oldestFirst;
+    NSUInteger _used, _limit;
+}
+- (instancetype)initWithByteLimit:(NSUInteger)limit {
+    if ((self = [super init])) {
+        _limit = limit;
+        _entries = [NSMutableDictionary dictionary];
+        _oldestFirst = [NSMutableArray array];
+    }
+    return self;
+}
+- (id)objectForKey:(NSString *)key {
+    NSArray *entry = _entries[key];
+    if (!entry) return nil;
+    [_oldestFirst removeObject:key];
+    [_oldestFirst addObject:key];
+    return entry[0];
+}
+- (void)remove:(NSString *)key {
+    _used -= [_entries[key][1] unsignedIntegerValue];
+    [_entries removeObjectForKey:key];
+    [_oldestFirst removeObject:key];
+}
+- (void)setObject:(id)object forKey:(NSString *)key cost:(NSUInteger)cost {
+    if (!object || !cost || cost>_limit) return;
+    if (_entries[key]) [self remove:key];
+    // Bound both image storage and bookkeeping for very small responses.
+    while (_used>_limit-cost || _oldestFirst.count>=128) [self remove:_oldestFirst[0]];
+    _entries[key] = @[object,@(cost)];
+    [_oldestFirst addObject:key];
+    _used += cost;
+}
+@end

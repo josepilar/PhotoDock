@@ -80,8 +80,28 @@ static void checkDecode(void) {
     CGImageRelease(upright);
     check(!DockCreatePreview(webp(3000,2100)),@"Overlarge WebP was accepted");
 }
+static void checkCache(void) {
+    DockPreviewCache *cache = [[DockPreviewCache alloc] initWithByteLimit:10];
+    [cache setObject:@"first" forKey:@"a" cost:4];
+    [cache setObject:@"second" forKey:@"b" cost:6];
+    check([[cache objectForKey:@"a"] isEqual:@"first"],@"Miss at exact byte limit");
+    [cache setObject:@"third" forKey:@"c" cost:5];
+    check(![cache objectForKey:@"b"] && [cache objectForKey:@"a"],@"Recently viewed photo evicted");
+    [cache setObject:@"new" forKey:@"a" cost:1];
+    [cache setObject:@"fourth" forKey:@"d" cost:4];
+    [cache setObject:@"too large" forKey:@"e" cost:11];
+    check(![cache objectForKey:@"e"] && [cache objectForKey:@"c"] &&
+          [[cache objectForKey:@"a"] isEqual:@"new"] && [cache objectForKey:@"d"],@"Incorrect replacement or oversized image");
+    [cache setObject:@"large" forKey:@"x" cost:10];
+    check(![cache objectForKey:@"a"] && ![cache objectForKey:@"d"] && [cache objectForKey:@"x"],@"Budget not enforced");
+    DockPreviewCache *fresh = [[DockPreviewCache alloc] initWithByteLimit:10];
+    check(![fresh objectForKey:@"x"],@"Preview crossed viewer sessions");
+    puts("Viewer cache byte limit, recency, replacement, oversize and session isolation passed.");
+}
+
 int main(void) {
     @autoreleasepool {
+        checkCache();
         checkGeometry();
         checkDecode();
         puts("Four iPhone layouts, paging, zoom, orientation and 256/512 MB WebP and JPEG budgets passed.");

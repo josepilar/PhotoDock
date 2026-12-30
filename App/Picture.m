@@ -19,6 +19,7 @@ static const CGFloat PageGap = 20;
 @property(nonatomic) NSTimeInterval conserveUntil;
 @property(nonatomic, strong) UIScrollView *pager;
 @property(nonatomic, strong) NSMutableDictionary *pages;
+@property(nonatomic, strong) DockPreviewCache *recentImages, *previewData;
 @property(nonatomic, strong) UINavigationBar *top;
 @property(nonatomic, strong) UIToolbar *bottom;
 @property(nonatomic, strong) UIBarButtonItem *share, *previous, *next, *play, *pause;
@@ -134,6 +135,20 @@ static const CGFloat PageGap = 20;
     app.statusBarStyle = _priorStyle;
     app.statusBarHidden = _priorHidden;
 }
+- (void)viewDidDisappear:(BOOL)animated {
+    [super viewDidDisappear:animated];
+    // Info and Share can cover the viewer without ending its session.
+    if (!_closing && !self.isBeingDismissed) return;
+    _closing = YES;
+    [self clearPreviews];
+    for (PhotoPage *page in _pages.allValues) [page removeFromSuperview];
+    [_pages removeAllObjects];
+}
+- (void)clearPreviews {
+    // Pages have weak references. Late callbacks cannot repopulate a purged cache.
+    _recentImages = nil;
+    _previewData = nil;
+}
 - (void)dealloc {
     _top.delegate = nil;
     _pager.delegate = nil;
@@ -190,6 +205,7 @@ static const CGFloat PageGap = 20;
 - (void)closeViewer {
     if (_closing) return;
     _closing = YES;
+    [self clearPreviews];
     [self stopSlides];
     [self cancelFade];
     if (_returnToPhoto) _returnToPhoto(_items[_index]);
@@ -206,6 +222,7 @@ static const CGFloat PageGap = 20;
     _next.enabled = !_moving && _index+1<_items.count;
 }
 - (void)settle {
+    if (_closing) return;
     CGFloat stride = _pager.bounds.size.width;
     _moving = NO;
     NSUInteger next = DockNearestPage(_pager.contentOffset.x,stride,_items.count);
@@ -243,6 +260,13 @@ static const CGFloat PageGap = 20;
     PhotoPage *page = _pages[@(index)];
     if (!page) return;
     NSString *uid = _items[index];
+    if (!_recentImages && _conserveUntil<=[NSDate timeIntervalSinceReferenceDate]) {
+        BOOL compact = DockLowMemory();
+        _recentImages = [[DockPreviewCache alloc] initWithByteLimit:(compact ? 8 : 24)*1024*1024];
+        _previewData = [[DockPreviewCache alloc] initWithByteLimit:(compact ? 2 : 8)*1024*1024];
+    }
+    page.recentImages = _recentImages;
+    page.previewData = _previewData;
     page.offlineTiles = _offlineTiles;
     [page load:uid from:_offline ? nil : _api local:_local metadata:_details[uid]];
 }
@@ -267,6 +291,13 @@ static const CGFloat PageGap = 20;
         [self loadAt:_index];
         return;
     } else {
+        // Reserve decoded space for photos actually viewed, including local
+        // matches. A thumbnail fallback must never masquerade as a preview.
+        if (!page.thumbnailOnly && _recentImages) {
+            CGImageRef cg = page.preview.CGImage;
+            if (cg) [_recentImages setObject:page.preview forKey:_items[_index]
+                                         cost:CGImageGetBytesPerRow(cg)*CGImageGetHeight(cg)];
+        }
         [self scheduleFade];
         if (_playing) [self scheduleSlide];
     }
@@ -297,6 +328,7 @@ static const CGFloat PageGap = 20;
 - (void)nextPhoto { [self stopSlides]; [self goTo:_index+1]; }
 - (void)didReceiveMemoryWarning {
     [super didReceiveMemoryWarning];
+    [self clearPreviews];
     _conserveUntil = [NSDate timeIntervalSinceReferenceDate]+60;
     for (NSNumber *key in _pages.allKeys) {
         if (key.unsignedIntegerValue==_index) continue;

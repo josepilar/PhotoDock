@@ -99,6 +99,12 @@
 - (void)load:(NSString *)identifier from:(FerryAPI *)api local:(LocalPhotos *)local metadata:(NSDictionary *)metadata {
     if (_loading || _preview || self.failed) return;
     _loading = YES;
+    // Check the session before showing a spinner, reading the Camera Roll or
+    // asking Immich. A decoded hit is ready in the same frame.
+    UIImage *image = [_recentImages objectForKey:identifier];
+    if (image) { [self display:image problem:nil]; return; }
+    NSData *bytes = [_previewData objectForKey:identifier];
+    if (bytes) { [self decode:bytes identifier:identifier]; return; }
     [_spinner startAnimating];
     __weak PhotoPage *weak = self;
     if (local && metadata) {
@@ -134,17 +140,27 @@
             else [page display:nil problem:problem];
             return;
         }
-        static dispatch_queue_t decoding;
-        static dispatch_once_t once;
-        dispatch_once(&once, ^{ decoding = dispatch_queue_create("local.photoferry.decode",DISPATCH_QUEUE_SERIAL); });
-        dispatch_async(decoding, ^{
-            @autoreleasepool {
-                CGImageRef cg = DockCreatePreview(data);
-                UIImage *image = cg ? [UIImage imageWithCGImage:cg] : nil;
-                if (cg) CGImageRelease(cg);
-                dispatch_async(dispatch_get_main_queue(), ^{ [weak display:image problem:nil]; });
-            }
-        });
+        [page decode:data identifier:identifier];
     }];
+}
+- (void)decode:(NSData *)data identifier:(NSString *)identifier {
+    static dispatch_queue_t decoding;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ decoding = dispatch_queue_create("local.photoferry.decode",DISPATCH_QUEUE_SERIAL); });
+    __weak PhotoPage *weak = self;
+    dispatch_async(decoding, ^{
+        @autoreleasepool {
+            if (!weak) return;
+            CGImageRef cg = DockCreatePreview(data);
+            UIImage *image = cg ? [UIImage imageWithCGImage:cg] : nil;
+            if (cg) CGImageRelease(cg);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                PhotoPage *page = weak;
+                if (!page) return;
+                if (image) [page.previewData setObject:data forKey:identifier cost:data.length];
+                [page display:image problem:nil];
+            });
+        }
+    });
 }
 @end

@@ -2,6 +2,7 @@
 // No UIApplicationMain, window, credentials, user photos or network calls.
 #import "Picture.h"
 #import "ProbeMemory.h"
+#import "Preview.h"
 #import "PhotoPage.h"
 #import "Thumbnails.h"
 #import "Details.h"
@@ -50,6 +51,7 @@
 - (void)settle;
 - (void)playSlides;
 - (void)advanceSlide;
+- (void)closeViewer;
 @end
 
 static void render(UIView *view, NSString *name) {
@@ -174,6 +176,57 @@ static void checkCompactViewer(void) {
     puts("Compact swipe, rotation and single preview retention passed.");
 }
 
+static void visit(Picture *viewer, NSUInteger index) {
+    UIScrollView *pager = [viewer valueForKey:@"pager"];
+    [pager setContentOffset:CGPointMake(index*pager.bounds.size.width,0) animated:NO];
+    [viewer settle];
+}
+static void checkViewerCache(void) {
+    simulatedMB = 512;
+    ViewerFixture *api = [ViewerFixture new];
+    api.requests = [NSMutableArray array];
+    NSArray *items = @[@"a",@"b",@"c",@"d"];
+    Picture *viewer = [[Picture alloc] initWithAPI:api items:items index:0];
+    viewer.view.frame = CGRectMake(0,0,320,480);
+    [viewer viewDidLayoutSubviews];
+    pump(0.8);
+    UIImage *first = viewer.current.preview;
+    NSCAssert(first,@"first photo failed");
+    for (int i=1; i<=3; i++) { visit(viewer,i); pump(0.4); }
+    NSCAssert(api.requests.count==4 && ![viewer valueForKey:@"pages"][@0],@"page was not recycled");
+    visit(viewer,2);
+    visit(viewer,1);
+    visit(viewer,0);
+    NSCAssert(viewer.current.preview==first && ![[viewer.current valueForKey:@"spinner"] isAnimating],
+              @"revisiting a decoded preview showed the spinner");
+    NSCAssert(api.requests.count==4,@"swiping back repeated a network request");
+    [viewer viewWillDisappear:NO]; // A temporary sheet should preserve the session.
+    [viewer viewDidDisappear:NO];
+    NSCAssert([[viewer valueForKey:@"recentImages"] objectForKey:@"a"]==first,@"info discarded preview");
+    [viewer closeViewer];
+    [viewer viewDidDisappear:NO];
+    NSCAssert(![viewer valueForKey:@"recentImages"] && ![viewer valueForKey:@"previewData"] &&
+              ![[viewer valueForKey:@"pages"] count],@"closed viewer retained images");
+
+    // A tiny decoded budget forces a hit on the compressed copy.
+    simulatedMB = 256;
+    [api.requests removeAllObjects];
+    viewer = [[Picture alloc] initWithAPI:api items:items index:0];
+    [viewer setValue:[[DockPreviewCache alloc] initWithByteLimit:1] forKey:@"recentImages"];
+    [viewer setValue:[[DockPreviewCache alloc] initWithByteLimit:1024*1024] forKey:@"previewData"];
+    viewer.view.frame = CGRectMake(0,0,320,480);
+    [viewer viewDidLayoutSubviews];
+    pump(0.5);
+    visit(viewer,1); pump(0.5);
+    visit(viewer,0); pump(0.5);
+    NSCAssert((viewer.current.preview && [api.requests isEqual:@[@"a",@"b"]]),@"compressed cache miss");
+    [viewer didReceiveMemoryWarning];
+    NSCAssert(![viewer valueForKey:@"recentImages"] && ![viewer valueForKey:@"previewData"] && viewer.current.preview,
+              @"memory warning did not preserve just the active photo");
+    simulatedMB = 0;
+    puts("Backtracking loaded four photos once, skipped the spinner, reused encoded data and cleared on exit or memory pressure.");
+}
+
 // UIApplicationMain normally initializes the font service on iOS 6.
 extern void UIApplicationInitialize(void);
 int main(void) {
@@ -252,6 +305,7 @@ int main(void) {
             checkScreens();
             checkLayouts();
             checkCompactViewer();
+            checkViewerCache();
         } @catch (NSException *error) {
             fprintf(stderr,"UIKit probe: %s\n",error.reason.UTF8String);
             return 1;
